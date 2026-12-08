@@ -357,3 +357,39 @@ tr.cancelada td { color: var(--muted); text-decoration: line-through; }
 
 /* Botão + do carrinho quando já chegou no máximo do estoque */
 .item .q button.max { opacity: .35; cursor: not-allowed; }
+
+/* Código de barras: formulário, vínculo e etiquetas */
+.campo-codigo { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
+.campo-codigo label { flex: 1; margin: 0; }
+.previa-cod { text-align: center; margin-bottom: 10px; font: 13px ui-monospace, monospace; }
+.previa-cod .barras { height: 14mm; max-width: 100%; }
+.cod-lido { font: 700 22px ui-monospace, monospace; text-align: center; margin: 0 0 12px; overflow-wrap: anywhere; }
+#vinProd { margin-bottom: 4px; }
+label.check { display: flex; align-items: center; gap: 8px; }
+label.check input, .etq-linha input[type=checkbox] { width: auto; margin: 0; flex: none; }
+.etq-aviso { background: var(--amber-soft); color: var(--amber); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 13px; }
+.etq-atalhos { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.etq-lista { max-height: 34vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
+.etq-linha { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+.etq-linha:last-child { border-bottom: 0; }
+.etq-linha label { display: flex; align-items: center; gap: 10px; flex: 1; margin: 0; min-width: 0; color: var(--txt); overflow-wrap: anywhere; }
+.etq-linha input[type=number] { width: 70px; flex: none; text-align: center; padding: 5px; }
+.etq-print { display: none; }
+
+@media print {
+  body.imprimindo-etiquetas > *:not(#etqPrint) { display: none !important; }
+  body.imprimindo-etiquetas { margin: 0; background: #fff; }
+  body.imprimindo-etiquetas #etqPrint, body.imprimindo-etiquetas #etqPrint * { visibility: visible; }
+  body.imprimindo-etiquetas #etqPrint { display: block; color: #000; font-family: Arial, sans-serif; }
+  #etqPrint.a4 { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
+  #etqPrint .etq { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; break-inside: avoid; line-height: 1.15; }
+  #etqPrint.a4 .etq { height: 32mm; border: 1px dashed #bbb; padding: 1mm; }
+  #etqPrint.t50 .etq { width: 50mm; height: 29.5mm; padding: 1mm; break-after: page; }
+  #etqPrint.t40 .etq { width: 40mm; height: 24.5mm; padding: .5mm 1mm; break-after: page; }
+  #etqPrint .etq:last-child { break-after: auto; }
+  #etqPrint .etq-nome { font-size: 8pt; font-weight: 700; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #etqPrint .barras { height: 13mm; max-width: 100%; flex: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #etqPrint.t40 .barras { height: 10mm; }
+  #etqPrint .etq-cod { font: 8pt ui-monospace, monospace; letter-spacing: .5px; }
+  #etqPrint .etq-preco { font-size: 10pt; font-weight: 800; }
+}

@@ -85,7 +85,7 @@ function renderPDV() {
 $('#pdvCategorias').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.categoria = b.dataset.c; renderPDV(); });
 $('#pdvGrid').addEventListener('click', (e) => { const b = e.target.closest('.prod'); if (b) adicionar(b.dataset.id); });
 $('#pdvBusca').addEventListener('input', renderPDV);
-$('#pdvBusca').addEventListener('keydown', (e) => {
+$('#pdvBusca').addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter') return;
   e.preventDefault();
   const q = e.target.value.trim();
@@ -94,7 +94,14 @@ $('#pdvBusca').addEventListener('keydown', (e) => {
   let codigo = q, qtd = null;
   const m = q.match(/^(\d+(?:[.,]\d+)?)\*(.+)$/);
   if (m) { qtd = Number(m[1].replace(',', '.')); codigo = m[2].trim(); }
-  const exato = S.produtos.find((p) => p.codigo && p.codigo.toLowerCase() === codigo.toLowerCase());
+  let exato = porCodigo(codigo);
+  // Parece leitura de código de barras: só vale o código exato, nunca um "parecido".
+  if (!exato && /^\d{8,14}$/.test(codigo)) {
+    e.target.value = ''; renderPDV();
+    try { await carregarProdutos(); } catch (err) { return toast(err.message, true); } // pode ter sido cadastrado em outro computador
+    exato = porCodigo(codigo);
+    if (!exato) return codigoDesconhecido(codigo, qtd);
+  }
   const p = exato || filtrados().find((x) => disponivel(x) > 0) || filtrados()[0];
   if (!p) return toast('Produto não encontrado', true);
   adicionar(p.id, qtd);
@@ -210,12 +217,170 @@ function textoCupom(v) {
   return t + `${line}\n${centro('Obrigado pela sua colaboração!')}\n${centro('Deus lhe abençoe.')}`;
 }
 function mostrarCupom(v, extra = '') {
+  limparImpressaoEtiquetas();
   modal(`<h3>✅ Venda ${v.status === 'cancelada' ? '(cancelada)' : 'registrada'} — ${brl(v.total)}</h3>
     ${v.forma_pagamento === 'Dinheiro' && v.troco ? `<p style="font-size:22px;font-weight:800;color:var(--pri)">Troco: ${brl(v.troco)}</p>` : ''}
     <div class="cupom print-area">${esc(textoCupom(v))}</div>
     <div class="modal-acoes">${extra}<button class="btn" onclick="window.print()">🖨️ Imprimir</button><button class="btn primary" id="okCupom" onclick="fecharModal();focarBusca()">OK (Enter)</button></div>`);
   setTimeout(() => $('#okCupom') && $('#okCupom').focus(), 50);
 }
+
+/* ================= leitor de código de barras ================= */
+const porCodigo = (c) => S.produtos.find((p) => p.codigo && p.codigo.toLowerCase() === String(c).toLowerCase());
+const pdvAtivo = () => $('#tab-pdv').classList.contains('active');
+
+// Se o cursor não está em nenhum campo, o que o leitor "digita" vai para a busca do PDV.
+document.addEventListener('keydown', (e) => {
+  if (e.key.length !== 1 || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (!pdvAtivo() || $('#app').classList.contains('hidden') || !$('#modal').classList.contains('hidden')) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+  $('#pdvBusca').focus();
+});
+// Leitura feita com o cursor em Quantidade, Desconto ou Recebido: desfaz a digitação e adiciona o produto.
+['#pdvQtd', '#cDesconto', '#cRecebido'].forEach((sel) => $(sel).addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const v = e.target.value;
+  const p = S.produtos.filter((x) => x.codigo && x.codigo.length >= 8 && v.endsWith(x.codigo)).sort((a, b) => b.codigo.length - a.codigo.length)[0];
+  if (!p) return;
+  e.preventDefault();
+  e.target.value = v.slice(0, -p.codigo.length) || (sel === '#pdvQtd' ? 1 : '');
+  renderCarrinho(); adicionar(p.id);
+}));
+
+// Código lido que não está em nenhum produto: vincular a um existente ou cadastrar um novo.
+function codigoDesconhecido(codigo, qtd) {
+  const lista = [...S.produtos].sort((a, b) => !!a.codigo - !!b.codigo || a.nome.localeCompare(b.nome, 'pt-BR'));
+  modal(`<h3>Código não cadastrado</h3>
+    <p class="cod-lido">${esc(codigo)}</p>
+    <label>Vincular a um produto que já existe<input id="vinBusca" placeholder="Filtrar pelo nome..." autocomplete="off"></label>
+    <select id="vinProd" size="6"></select>
+    <div class="modal-acoes">
+      <button class="btn" id="vinNovo" style="margin-right:auto">+ Cadastrar novo produto</button>
+      <button class="btn" onclick="fecharModal();focarBusca()">Cancelar</button>
+      <button class="btn primary" id="vinOk">Vincular</button>
+    </div>`);
+  const preencher = () => {
+    const q = semAcento($('#vinBusca').value.trim());
+    $('#vinProd').innerHTML = lista.filter((p) => !q || semAcento(p.nome).includes(q))
+      .map((p) => `<option value="${p.id}">${esc(p.nome)}${p.codigo ? ' — já tem código ' + esc(p.codigo) : ''}</option>`).join('');
+  };
+  preencher();
+  $('#vinBusca').addEventListener('input', preencher);
+  // Não há envio por Enter: uma segunda leitura com esta janela aberta não pode vincular nada sozinha.
+  setTimeout(() => $('#vinBusca') && $('#vinBusca').focus(), 50);
+  $('#vinNovo').addEventListener('click', () => formProduto(null, { codigo }));
+  $('#vinOk').addEventListener('click', async () => {
+    const p = S.produtos.find((x) => x.id === $('#vinProd').value);
+    if (!p) return toast('Escolha um produto na lista', true);
+    if (p.codigo && !confirm(`"${p.nome}" já tem o código ${p.codigo}. Trocar por ${codigo}? As etiquetas antigas deixam de funcionar.`)) return;
+    try {
+      await api(`/api/produtos/${p.id}/codigo`, { method: 'PUT', body: { codigo } });
+      fecharModal(); await carregarProdutos(); toast('Código vinculado a ' + p.nome); adicionar(p.id, qtd);
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+/* ================= etiquetas ================= */
+const FORMATOS_ETQ = {
+  a4: { nome: 'Folha A4 (3 colunas)', pagina: '@page { size: A4; margin: 8mm; }', modulo: 0.33 },
+  t50: { nome: 'Impressora de etiquetas 50 × 30 mm', pagina: '@page { size: 50mm 30mm; margin: 0; }', modulo: 0.33 },
+  t40: { nome: 'Impressora de etiquetas 40 × 25 mm', pagina: '@page { size: 40mm 25mm; margin: 0; }', modulo: 0.3 },
+};
+function limparImpressaoEtiquetas() {
+  document.body.classList.remove('imprimindo-etiquetas');
+  $('#etqPrint').innerHTML = '';
+  const st = $('#etqPagina'); if (st) st.remove();
+}
+function imprimirEtiquetas(itens, formato, comPreco) {
+  const f = FORMATOS_ETQ[formato];
+  limparImpressaoEtiquetas();
+  $('#etqPrint').className = 'etq-print ' + formato;
+  $('#etqPrint').innerHTML = itens.map(({ p, qtd }) => `<div class="etq">
+      <div class="etq-nome">${esc(p.nome)}</div>
+      ${Barras.svg(p.codigo, f.modulo)}
+      <div class="etq-cod">${esc(p.codigo)}</div>
+      ${comPreco ? `<div class="etq-preco">${brl(p.preco_venda)}</div>` : ''}
+    </div>`.repeat(qtd)).join('');
+  const st = document.createElement('style'); st.id = 'etqPagina'; st.textContent = f.pagina; document.head.appendChild(st);
+  document.body.classList.add('imprimindo-etiquetas');
+  window.addEventListener('afterprint', limparImpressaoEtiquetas, { once: true });
+  setTimeout(() => window.print(), 150);
+}
+function telaEtiquetas(idInicial) {
+  const marcados = new Map(); // produto_id -> quantidade de etiquetas
+  if (idInicial) marcados.set(idInicial, 1);
+  const imprimivel = (p) => !!Barras.modulos(p.codigo);
+  const salvo = localStorage.getItem('etqFormato');
+  modal(`<h3>🏷️ Etiquetas com código de barras</h3>
+    <div class="form-grid">
+      <label class="span2">Papel<select id="etqFormato">${Object.entries(FORMATOS_ETQ).map(([k, f]) => `<option value="${k}" ${k === salvo ? 'selected' : ''}>${f.nome}</option>`).join('')}</select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="etqComPreco" checked> Imprimir o preço na etiqueta</label>
+    <div id="etqSemCodigo"></div>
+    <input id="etqBusca" placeholder="Filtrar por nome ou código..." autocomplete="off">
+    <div class="etq-atalhos">
+      <button type="button" class="btn sm" id="etqTodos">Marcar todos</button>
+      <button type="button" class="btn sm" id="etqEstoque">Quantidade = estoque</button>
+      <button type="button" class="btn sm" id="etqNenhum">Limpar</button>
+    </div>
+    <div id="etqLista" class="etq-lista"></div>
+    <div class="modal-acoes"><span id="etqTotal" class="muted" style="margin-right:auto"></span>
+      <button class="btn" onclick="fecharModal()">Fechar</button>
+      <button class="btn primary" id="etqImprimir">🖨️ Imprimir</button></div>`);
+  const visiveis = () => {
+    const q = semAcento($('#etqBusca').value.trim());
+    return S.produtos.filter((p) => !q || semAcento(p.nome).includes(q) || semAcento(p.codigo).includes(q));
+  };
+  const total = () => { const n = [...marcados.values()].reduce((s, q) => s + q, 0); $('#etqTotal').textContent = `${n} etiqueta${n === 1 ? '' : 's'}`; return n; };
+  function desenhar() {
+    const sem = S.produtos.filter((p) => !p.codigo);
+    $('#etqSemCodigo').innerHTML = sem.length ? `<div class="etq-aviso">${sem.length} produto(s) sem código. <button type="button" class="btn sm" id="etqGerar">Criar códigos para eles</button></div>` : '';
+    $('#etqLista').innerHTML = visiveis().map((p) => `<div class="etq-linha">
+        <label><input type="checkbox" data-id="${p.id}" ${marcados.has(p.id) ? 'checked' : ''} ${imprimivel(p) ? '' : 'disabled'}>
+          <span><b>${esc(p.nome)}</b><br><span class="muted">${p.codigo ? esc(p.codigo) + (imprimivel(p) ? '' : ' (tem caractere que não vira barras)') : 'sem código'}</span></span></label>
+        <input type="number" min="1" max="500" step="1" data-q="${p.id}" value="${marcados.get(p.id) || 1}" ${imprimivel(p) ? '' : 'disabled'} title="Quantas etiquetas">
+      </div>`).join('') || '<div class="vazio">Nenhum produto</div>';
+    const g = $('#etqGerar');
+    if (g) g.addEventListener('click', async () => {
+      if (!confirm(`Criar código de barras para ${sem.length} produto(s) sem código?\n\nSe algum já vem com código de fábrica na embalagem, não crie: edite o produto e leia o código com o leitor.`)) return;
+      g.disabled = true;
+      try {
+        const r = await api('/api/codigos/gerar', { method: 'POST', body: { produto_ids: sem.map((p) => p.id) } });
+        await carregarProdutos(); renderProdutos(); desenhar(); toast(`${r.gerados} código(s) criado(s)`);
+      } catch (err) { toast(err.message, true); g.disabled = false; }
+    });
+    total();
+  }
+  const lerQtd = (v) => Math.min(500, Math.max(1, Math.floor(Number(v)) || 1));
+  $('#etqLista').addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.q) {
+      marcados.set(el.dataset.q, lerQtd(el.value));
+      const c = $(`#etqLista [data-id="${el.dataset.q}"]`); if (c) c.checked = true;
+    } else if (el.dataset.id) {
+      if (el.checked) marcados.set(el.dataset.id, lerQtd($(`#etqLista [data-q="${el.dataset.id}"]`).value)); else marcados.delete(el.dataset.id);
+    }
+    total();
+  });
+  $('#etqBusca').addEventListener('input', desenhar);
+  $('#etqTodos').addEventListener('click', () => { visiveis().filter(imprimivel).forEach((p) => marcados.has(p.id) || marcados.set(p.id, 1)); desenhar(); });
+  $('#etqNenhum').addEventListener('click', () => { marcados.clear(); desenhar(); });
+  $('#etqEstoque').addEventListener('click', () => {
+    if (!marcados.size) return toast('Marque os produtos primeiro', true);
+    [...marcados.keys()].forEach((id) => { const p = S.produtos.find((x) => x.id === id); marcados.set(id, lerQtd(p.estoque)); });
+    desenhar();
+  });
+  $('#etqImprimir').addEventListener('click', () => {
+    const itens = S.produtos.filter((p) => marcados.has(p.id) && imprimivel(p)).map((p) => ({ p, qtd: marcados.get(p.id) }));
+    if (!itens.length) return toast('Marque pelo menos um produto com código', true);
+    if (total() > 1000) return toast('Imprima no máximo 1000 etiquetas por vez', true);
+    const formato = $('#etqFormato').value;
+    localStorage.setItem('etqFormato', formato);
+    imprimirEtiquetas(itens, formato, $('#etqComPreco').checked);
+  });
+  desenhar();
+}
+$('#btnEtiquetas').addEventListener('click', () => telaEtiquetas());
 
 /* ================= atalhos ================= */
 document.addEventListener('keydown', (e) => {
@@ -260,7 +425,7 @@ function renderProdutos() {
       return `<tr><td>${esc(p.codigo)}</td><td><b>${esc(p.nome)}</b></td><td>${esc(p.categoria)}</td>
         <td class="num">${brl(p.preco_custo)}</td><td class="num">${brl(p.preco_venda)}</td><td class="num">${p.preco_custo ? margem.toFixed(0) + '%' : '—'}</td>
         <td class="num"><span class="tag ${tag}">${num(p.estoque)} ${esc(p.unidade)}</span></td>
-        <td class="num"><button class="btn sm" data-edit="${p.id}">Editar</button> <button class="btn sm" data-mov="${p.id}">Estoque</button></td></tr>`;
+        <td class="num"><button class="btn sm" data-edit="${p.id}">Editar</button> <button class="btn sm" data-mov="${p.id}">Estoque</button> <button class="btn sm" data-etq="${p.id}" title="Imprimir código de barras">🏷️ Etiqueta</button></td></tr>`;
     }).join('') || `<tr><td colspan="8" class="vazio">${S.produtos.length ? 'Nenhum produto encontrado com esse filtro' : 'Nenhum produto cadastrado'}</td></tr>`);
   rotular('#tabProdutos', 1);
 }
@@ -270,18 +435,29 @@ $('#btnNovoProd').addEventListener('click', () => formProduto());
 $('#tabProdutos').addEventListener('click', (e) => {
   const th = e.target.closest('th[data-ord]'); if (th) return clicarCabecalho(th.dataset.ord);
   const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.etq) {
+    const p = S.produtos.find((x) => x.id === b.dataset.etq);
+    if (p.codigo) return telaEtiquetas(p.id);
+    if (!confirm(`"${p.nome}" ainda não tem código. Criar um agora?\n\nSe a embalagem já tem código de fábrica, cancele e use Editar para lê-lo com o leitor.`)) return;
+    return api('/api/codigos/gerar', { method: 'POST', body: { produto_ids: [p.id] } })
+      .then(carregarProdutos).then(() => { renderProdutos(); telaEtiquetas(p.id); }).catch((err) => toast(err.message, true));
+  }
   if (b.dataset.edit) formProduto(S.produtos.find((p) => p.id === b.dataset.edit));
   if (b.dataset.mov) { irPara('estoque'); $('#movProduto').value = b.dataset.mov; infoMov(); $('#movQtd').focus(); }
 });
 
-function formProduto(p) {
-  const novo = !p; p = p || { unidade: 'un', estoque: 0, estoque_minimo: 0 };
+function formProduto(p, inicial = {}) {
+  const novo = !p; p = p || { unidade: 'un', estoque: 0, estoque_minimo: 0, ...inicial };
   const cats = [...new Set(S.produtos.map((x) => x.categoria).filter(Boolean))];
   modal(`<h3>${novo ? 'Novo produto' : 'Editar produto'}</h3>
     <form id="fProd" class="form-grid">
       <label class="span2">Nome*<input name="nome" required value="${esc(p.nome)}"></label>
-      <label>Código / cód. barras<input name="codigo" value="${esc(p.codigo)}"></label>
-      <label>Categoria<input name="categoria" list="cats" value="${esc(p.categoria)}"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
+      <div class="span2 campo-codigo">
+        <label>Código de barras (leia com o leitor ou digite)<input name="codigo" value="${esc(p.codigo)}" autocomplete="off" placeholder="${novo ? 'Vazio = o sistema cria sozinho' : ''}"></label>
+        <button type="button" class="btn" id="btnGerarCod">Gerar</button>
+      </div>
+      <div class="span2" id="previaCod"></div>
+      <label class="span2">Categoria<input name="categoria" list="cats" value="${esc(p.categoria)}"><datalist id="cats">${cats.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></label>
       <label>Preço de custo (R$)<input name="preco_custo" type="number" step="0.01" min="0" value="${p.preco_custo ?? ''}"></label>
       <label>Preço de venda (R$)*<input name="preco_venda" type="number" step="0.01" min="0" required value="${p.preco_venda ?? ''}"></label>
       ${novo ? `<label>Estoque inicial<input name="estoque" type="number" step="any" value="0"></label>` : `<label>Estoque atual<input disabled value="${num(p.estoque)}" title="Altere pela aba Estoque"></label>`}
@@ -294,12 +470,33 @@ function formProduto(p) {
       </div>
     </form>`);
   $('#fProd [name=nome]').focus();
+  const campoCod = $('#fProd [name=codigo]');
+  const previa = () => {
+    const c = campoCod.value.trim(), svg = Barras.svg(c);
+    $('#previaCod').innerHTML = svg ? `<div class="previa-cod">${svg}<div>${esc(c)}</div></div>` : '';
+  };
+  previa();
+  campoCod.addEventListener('input', previa);
+  // O leitor termina com Enter: não pode salvar o formulário pela metade.
+  campoCod.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const outro = porCodigo(campoCod.value.trim());
+    if (outro && outro.id !== p.id) return toast('Esse código já é do produto ' + outro.nome, true);
+    $('#fProd [name=categoria]').focus();
+  });
+  $('#btnGerarCod').addEventListener('click', async () => {
+    if (campoCod.value.trim() && !confirm('Substituir o código atual? As etiquetas antigas deixam de funcionar.')) return;
+    try { campoCod.value = (await api('/api/codigos/novo', { method: 'POST' })).codigo; previa(); }
+    catch (err) { toast(err.message, true); }
+  });
   $('#fProd').addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     try {
       await api(novo ? '/api/produtos' : '/api/produtos/' + p.id, { method: novo ? 'POST' : 'PUT', body });
       fecharModal(); toast('Produto salvo'); await carregarProdutos(); renderProdutos();
+      if (pdvAtivo()) focarBusca();
     } catch (err) { toast(err.message, true); }
   });
   if (!novo) $('#btnExcluir').addEventListener('click', async () => {
@@ -358,6 +555,7 @@ $('#btnFiltrarVendas').addEventListener('click', carregarVendas);
 
 const dataCurta = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '');
 async function imprimirRelatorioVendas() {
+  limparImpressaoEtiquetas();
   const btn = $('#btnImprimirVendas'); btn.disabled = true; const txt = btn.textContent; btn.textContent = 'Preparando...';
   try {
     await carregarVendas(); // garante que o relatório é exatamente o filtro da tela

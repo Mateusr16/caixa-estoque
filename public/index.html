@@ -102,6 +102,7 @@
         <div class="toolbar">
           <input id="prodBusca" placeholder="Buscar por código, nome ou categoria..." autocomplete="off" />
           <span id="prodContagem" class="muted"></span>
+          <button id="btnEtiquetas" class="btn">🏷️ Etiquetas</button>
           <button id="btnNovoProd" class="btn primary">+ Novo produto</button>
         </div>
         <div class="card table-wrap"><table id="tabProdutos"></table></div>
@@ -164,7 +165,9 @@
   <div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
   <div id="toast" class="toast"></div>
   <div id="relPrint" class="rel-print"></div>
+  <div id="etqPrint" class="etq-print"></div>
 
+  <script src="/barcode.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

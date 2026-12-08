@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { createStore, lock } = require('./src/db');
+const Barras = require('./public/barcode');
 
 const PORT = process.env.PORT || 3000;
 const TZ = process.env.TIMEZONE || 'America/Sao_Paulo';
@@ -59,8 +60,9 @@ app.get('/api/produtos', wrap(async (req, res) => {
 app.post('/api/produtos', wrap(async (req, res) => lock(async () => {
   const b = req.body; validarProduto(b);
   const todos = await db.all('Produtos');
-  const codigo = String(b.codigo || '').trim();
+  let codigo = String(b.codigo || '').trim();
   if (codigo && todos.some((p) => p.ativo && p.codigo === codigo)) throw new HttpError(400, 'Já existe um produto com esse código');
+  if (!codigo) codigo = gerarCodigo(codigosUsados(todos)); // sem código informado: cria um automaticamente
   const p = {
     id: novoId('P'), codigo, nome: String(b.nome).trim(), categoria: String(b.categoria || '').trim(),
     preco_custo: r2(b.preco_custo), preco_venda: r2(b.preco_venda), estoque: Number(b.estoque) || 0,
@@ -96,6 +98,48 @@ app.delete('/api/produtos/:id', wrap(async (req, res) => lock(async () => {
   p.ativo = false; p.atualizado_em = agora();
   await db.update([{ sheet: 'Produtos', obj: p }]);
   res.json({ ok: true });
+})));
+
+/* ---------------- códigos de barras ---------------- */
+// Códigos criados pelo sistema são EAN-8 (curtos) começando com 2 (faixa reservada para uso interno de lojas,
+// então não se confundem com o código de fábrica dos produtos).
+function gerarCodigo(usados) {
+  let codigo;
+  do {
+    const base = '2' + String(crypto.randomInt(0, 1e6)).padStart(6, '0');
+    codigo = base + Barras.digitoEAN(base);
+  } while (usados.has(codigo));
+  usados.add(codigo);
+  return codigo;
+}
+const codigosUsados = (produtos) => new Set(produtos.map((p) => p.codigo).filter(Boolean));
+
+// Sugere um código livre para o formulário de produto (só é gravado ao salvar)
+app.post('/api/codigos/novo', wrap(async (req, res) => res.json({ codigo: gerarCodigo(codigosUsados(await db.all('Produtos'))) })));
+
+// Cria e grava códigos para os produtos informados que ainda não têm
+app.post('/api/codigos/gerar', wrap(async (req, res) => lock(async () => {
+  const ids = new Set(Array.isArray(req.body.produto_ids) ? req.body.produto_ids : []);
+  const produtos = await db.all('Produtos');
+  const usados = codigosUsados(produtos);
+  const alvos = produtos.filter((p) => p.ativo && !p.codigo && ids.has(p.id));
+  alvos.forEach((p) => { p.codigo = gerarCodigo(usados); p.atualizado_em = agora(); });
+  await db.update(alvos.map((p) => ({ sheet: 'Produtos', obj: p })));
+  res.json({ gerados: alvos.length });
+})));
+
+// Vincula um código lido pelo leitor a um produto já cadastrado
+app.put('/api/produtos/:id/codigo', wrap(async (req, res) => lock(async () => {
+  const codigo = String(req.body.codigo || '').trim();
+  if (!codigo) throw new HttpError(400, 'Informe o código');
+  const produtos = await db.all('Produtos');
+  const p = produtos.find((x) => x.id === req.params.id && x.ativo);
+  if (!p) throw new HttpError(404, 'Produto não encontrado');
+  const outro = produtos.find((x) => x.ativo && x.id !== p.id && x.codigo.toLowerCase() === codigo.toLowerCase());
+  if (outro) throw new HttpError(400, `Esse código já é do produto ${outro.nome}`);
+  p.codigo = codigo; p.atualizado_em = agora();
+  await db.update([{ sheet: 'Produtos', obj: p }]);
+  res.json(clean(p));
 })));
 
 /* ---------------- estoque ---------------- */

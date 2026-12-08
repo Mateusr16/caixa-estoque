@@ -8,6 +8,14 @@ Um sistema de PDV (frente de caixa) e controle de estoque bem simples, que usa o
 - Emblema original em `public/brasao.svg` (cedro do Líbano dourado, coroa e 12 estrelas sobre disco azul), também usado como ícone da aba.
 - Cupom com o nome da paróquia no cabeçalho, o nome do caixa/operador e a mensagem final "Obrigado pela sua colaboração! Deus lhe abençoe." (função `textoCupom` em `public/app.js`).
 
+## Código de barras
+
+- **Produto com código de fábrica**: em Produtos → Novo/Editar, clique no campo do código e leia a embalagem.
+- **Produto sem código**: deixe o campo vazio e o sistema cria um EAN-8 interno (8 dígitos, começa com 2) ao salvar. Também há o botão **Gerar**. Em Produtos → **🏷️ Etiquetas** dá para criar de uma vez para todos os que não têm.
+- **Vincular no caixa**: ao ler no PDV um código desconhecido, o sistema oferece vincular a um produto existente ou cadastrar um novo.
+- **Impressão**: Produtos → **🏷️ Etiquetas** (ou o botão na linha do produto). Folha A4, etiqueta 50×30 mm ou 40×25 mm. Na janela de impressão use escala 100% e desligue cabeçalhos e rodapés.
+- O leitor deve ser USB (ou Bluetooth) em modo teclado, enviando Enter no final, que é o padrão de fábrica da maioria.
+
 ## O que tem
 
 - **PDV**: busca por nome ou código de barras (o leitor USB funciona direto), carrinho, desconto, formas de pagamento (Dinheiro/PIX/Débito/Crédito), cálculo de troco e cupom não fiscal para imprimir.
