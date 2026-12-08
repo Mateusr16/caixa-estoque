@@ -282,7 +282,7 @@ function codigoDesconhecido(codigo, qtd) {
 
 /* ================= etiquetas ================= */
 const FORMATOS_ETQ = {
-  a4: { nome: 'Folha A4 (3 colunas)', pagina: '@page { size: A4; margin: 8mm; }', modulo: 0.33 },
+  a4: { nome: 'Folha A4 (4 colunas × 10 linhas)', pagina: '@page { size: A4; margin: 8mm; }', modulo: 0.33 },
   t50: { nome: 'Impressora de etiquetas 50 × 30 mm', pagina: '@page { size: 50mm 30mm; margin: 0; }', modulo: 0.33 },
   t40: { nome: 'Impressora de etiquetas 40 × 25 mm', pagina: '@page { size: 40mm 25mm; margin: 0; }', modulo: 0.3 },
 };
@@ -298,7 +298,7 @@ function imprimirEtiquetas(itens, formato, comPreco) {
   $('#etqPrint').innerHTML = itens.map(({ p, qtd }) => `<div class="etq">
       <div class="etq-nome">${esc(p.nome)}</div>
       ${Barras.svg(p.codigo, f.modulo)}
-      <div class="etq-cod">${esc(p.codigo)}</div>
+      ${formato === 'a4' ? '' : `<div class="etq-cod">${esc(p.codigo)}</div>`}
       ${comPreco ? `<div class="etq-preco">${brl(p.preco_venda)}</div>` : ''}
     </div>`.repeat(qtd)).join('');
   const st = document.createElement('style'); st.id = 'etqPagina'; st.textContent = f.pagina; document.head.appendChild(st);

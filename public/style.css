@@ -381,14 +381,15 @@ label.check input, .etq-linha input[type=checkbox] { width: auto; margin: 0; fle
   body.imprimindo-etiquetas { margin: 0; background: #fff; }
   body.imprimindo-etiquetas #etqPrint, body.imprimindo-etiquetas #etqPrint * { visibility: visible; }
   body.imprimindo-etiquetas #etqPrint { display: block; color: #000; font-family: Arial, sans-serif; }
-  #etqPrint.a4 { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 2mm; }
+  #etqPrint.a4 { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5mm 2mm; padding-right: .5mm; }
   #etqPrint .etq { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; break-inside: avoid; line-height: 1.15; }
-  #etqPrint.a4 .etq { height: 32mm; border: 1px dashed #bbb; padding: 1mm; }
+  #etqPrint.a4 .etq { box-sizing: border-box; height: 26mm; min-width: 0; border: 1px dashed #bbb; padding: 1mm; }
   #etqPrint.t50 .etq { width: 50mm; height: 29.5mm; padding: 1mm; break-after: page; }
   #etqPrint.t40 .etq { width: 40mm; height: 24.5mm; padding: .5mm 1mm; break-after: page; }
   #etqPrint .etq:last-child { break-after: auto; }
   #etqPrint .etq-nome { font-size: 8pt; font-weight: 700; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #etqPrint .barras { height: 13mm; max-width: 100%; flex: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #etqPrint.a4 .barras { height: 12mm; }
   #etqPrint.t40 .barras { height: 10mm; }
   #etqPrint .etq-cod { font: 8pt ui-monospace, monospace; letter-spacing: .5px; }
   #etqPrint .etq-preco { font-size: 10pt; font-weight: 800; }
