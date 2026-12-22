@@ -13,7 +13,7 @@ Um sistema de PDV (frente de caixa) e controle de estoque bem simples, que usa o
 - **Produto com código de fábrica**: em Produtos → Novo/Editar, clique no campo do código e leia a embalagem.
 - **Produto sem código**: deixe o campo vazio e o sistema cria um EAN-8 interno (8 dígitos, começa com 2) ao salvar. Também há o botão **Gerar**. Em Produtos → **🏷️ Etiquetas** dá para criar de uma vez para todos os que não têm.
 - **Vincular no caixa**: ao ler no PDV um código desconhecido, o sistema oferece vincular a um produto existente ou cadastrar um novo.
-- **Impressão**: Produtos → **🏷️ Etiquetas** (ou o botão na linha do produto). Folha A4, etiqueta 50×30 mm ou 40×25 mm. Na janela de impressão use escala 100% e desligue cabeçalhos e rodapés.
+- **Impressão**: Produtos → **🏷️ Etiquetas** (ou o botão na linha do produto). Folha A4 Link 9060 (40×25 mm, 4 × 10), folha A4 comum (3 colunas), etiqueta 50×30 mm ou 40×25 mm. Na 9060, imprima antes o **teste de alinhamento** em papel comum e ajuste margens e espaços na própria janela (ficam salvos no aparelho); deixe Margens em **Nenhuma**. Na janela de impressão use escala 100% e desligue cabeçalhos e rodapés.
 - O leitor deve ser USB (ou Bluetooth) em modo teclado, enviando Enter no final, que é o padrão de fábrica da maioria.
 
 ## O que tem

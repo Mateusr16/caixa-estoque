@@ -282,26 +282,46 @@ function codigoDesconhecido(codigo, qtd) {
 
 /* ================= etiquetas ================= */
 const FORMATOS_ETQ = {
+  l9060: { nome: 'Folha A4 Link 9060 (40 × 25 mm, 40 por folha)', pagina: '@page { size: A4; margin: 0; }', modulo: 0.3, porFolha: 40 },
   a4: { nome: 'Folha A4 (4 colunas × 10 linhas)', pagina: '@page { size: A4; margin: 8mm; }', modulo: 0.33 },
   t50: { nome: 'Impressora de etiquetas 50 × 30 mm', pagina: '@page { size: 50mm 30mm; margin: 0; }', modulo: 0.33 },
   t40: { nome: 'Impressora de etiquetas 40 × 25 mm', pagina: '@page { size: 40mm 25mm; margin: 0; }', modulo: 0.3 },
 };
+// Posição das etiquetas na folha 9060, em mm. Valores iniciais estimados: ajuste medindo a folha.
+const AJUSTE_9060 = { topo: ['Margem superior', 10], esq: ['Margem esquerda', 17.5], vaoH: ['Espaço entre colunas', 5], vaoV: ['Espaço entre linhas', 3] };
+function lerAjuste9060() {
+  let salvo = {};
+  try { salvo = JSON.parse(localStorage.getItem('etqAjuste9060')) || {}; } catch { /* valor inválido: usa o padrão */ }
+  return Object.fromEntries(Object.entries(AJUSTE_9060).map(([k, [, padrao]]) => [k, Number.isFinite(salvo[k]) ? salvo[k] : padrao]));
+}
 function limparImpressaoEtiquetas() {
   document.body.classList.remove('imprimindo-etiquetas');
   $('#etqPrint').innerHTML = '';
   const st = $('#etqPagina'); if (st) st.remove();
 }
-function imprimirEtiquetas(itens, formato, comPreco) {
+function imprimirEtiquetas(itens, formato, comPreco, contorno) {
   const f = FORMATOS_ETQ[formato];
   limparImpressaoEtiquetas();
   $('#etqPrint').className = 'etq-print ' + formato;
-  $('#etqPrint').innerHTML = itens.map(({ p, qtd }) => `<div class="etq">
+  const etiquetas = itens.flatMap(({ p, qtd }) => Array(qtd).fill(`<div class="etq">
       <div class="etq-nome">${esc(p.nome)}</div>
       ${Barras.svg(p.codigo, f.modulo)}
       ${formato === 'a4' ? '' : `<div class="etq-cod">${esc(p.codigo)}</div>`}
       ${comPreco ? `<div class="etq-preco">${brl(p.preco_venda)}</div>` : ''}
-    </div>`.repeat(qtd)).join('');
-  const st = document.createElement('style'); st.id = 'etqPagina'; st.textContent = f.pagina; document.head.appendChild(st);
+    </div>`));
+  let html = etiquetas.join(''), css = f.pagina;
+  if (f.porFolha) {
+    const a = lerAjuste9060();
+    html = '';
+    for (let i = 0; i < etiquetas.length; i += f.porFolha) {
+      const folha = etiquetas.slice(i, i + f.porFolha);
+      if (contorno) while (folha.length < f.porFolha) folha.push('<div class="etq"></div>');
+      html += `<div class="etq-folha${contorno ? ' contorno' : ''}">${folha.join('')}</div>`;
+    }
+    css += `#etqPrint .etq-folha { padding: ${a.topo}mm 0 0 ${a.esq}mm; gap: ${a.vaoV}mm ${a.vaoH}mm; }`;
+  }
+  $('#etqPrint').innerHTML = html;
+  const st = document.createElement('style'); st.id = 'etqPagina'; st.textContent = css; document.head.appendChild(st);
   document.body.classList.add('imprimindo-etiquetas');
   window.addEventListener('afterprint', limparImpressaoEtiquetas, { once: true });
   setTimeout(() => window.print(), 150);
@@ -316,6 +336,10 @@ function telaEtiquetas(idInicial) {
       <label class="span2">Papel<select id="etqFormato">${Object.entries(FORMATOS_ETQ).map(([k, f]) => `<option value="${k}" ${k === salvo ? 'selected' : ''}>${f.nome}</option>`).join('')}</select></label>
     </div>
     <label class="check"><input type="checkbox" id="etqComPreco" checked> Imprimir o preço na etiqueta</label>
+    <div id="etqAjuste">
+      <div class="form-grid">${Object.entries(lerAjuste9060()).map(([k, v]) => `<label>${AJUSTE_9060[k][0]} (mm)<input type="number" step="0.5" min="0" data-ajuste="${k}" value="${v}"></label>`).join('')}</div>
+      <label class="check"><input type="checkbox" id="etqContorno"> Teste de alinhamento: imprimir contornos (use papel comum)</label>
+    </div>
     <div id="etqSemCodigo"></div>
     <input id="etqBusca" placeholder="Filtrar por nome ou código..." autocomplete="off">
     <div class="etq-atalhos">
@@ -376,8 +400,16 @@ function telaEtiquetas(idInicial) {
     if (total() > 1000) return toast('Imprima no máximo 1000 etiquetas por vez', true);
     const formato = $('#etqFormato').value;
     localStorage.setItem('etqFormato', formato);
-    imprimirEtiquetas(itens, formato, $('#etqComPreco').checked);
+    imprimirEtiquetas(itens, formato, $('#etqComPreco').checked, $('#etqContorno').checked);
   });
+  const mostrarAjuste = () => { $('#etqAjuste').hidden = !FORMATOS_ETQ[$('#etqFormato').value].porFolha; };
+  $('#etqFormato').addEventListener('change', mostrarAjuste);
+  $('#etqAjuste').addEventListener('change', () => {
+    const a = {};
+    $$('#etqAjuste [data-ajuste]').forEach((el) => { if (el.value !== '') a[el.dataset.ajuste] = Math.max(0, Number(el.value)); });
+    localStorage.setItem('etqAjuste9060', JSON.stringify(a));
+  });
+  mostrarAjuste();
   desenhar();
 }
 $('#btnEtiquetas').addEventListener('click', () => telaEtiquetas());
