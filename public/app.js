@@ -288,7 +288,7 @@ const FORMATOS_ETQ = {
   t40: { nome: 'Impressora de etiquetas 40 × 25 mm', pagina: '@page { size: 40mm 25mm; margin: 0; }', modulo: 0.3 },
 };
 // Posição das etiquetas na folha 9060, em mm. Valores iniciais estimados: ajuste medindo a folha.
-const AJUSTE_9060 = { topo: ['Margem superior', 10], esq: ['Margem esquerda', 17.5], vaoH: ['Espaço entre colunas', 5], vaoV: ['Espaço entre linhas', 3] };
+const AJUSTE_9060 = { topo: ['Margem superior', 6], esq: ['Margem esquerda', 8], vaoH: ['Espaço entre colunas', 5], vaoV: ['Espaço entre linhas', 4] };
 function lerAjuste9060() {
   let salvo = {};
   try { salvo = JSON.parse(localStorage.getItem('etqAjuste9060')) || {}; } catch { /* valor inválido: usa o padrão */ }
